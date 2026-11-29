@@ -44,7 +44,7 @@ public class VersionFooterServiceTests
     [InlineData("0.9.2.0", "0.9.2")]
     [InlineData("0.9.2.7", "0.9.2.7")]
     [InlineData("0.9.2-local.1", "0.9.2-local.1")]
-    public void GivenAVersion_WhenApplied_ThenAnUnusedFourthPartIsLeftOff(string version, string expected)
+    public void GivenAVersion_WhenApplied_ThenAFourthPartIsShownUnlessItIsZero(string version, string expected)
     {
         // Arrange
         mockBuildInfo.SetupGet(x => x.Version).Returns(version);

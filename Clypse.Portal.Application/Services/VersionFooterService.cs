@@ -29,8 +29,8 @@ public class VersionFooterService(AppSettings appSettings, IAppBuildInfo buildIn
             return;
         }
 
-        // The build gives the assembly's four part version (0.9.2.0); clypse's own has three (VersionPrefix), so an
-        // unused fourth part is left off.
+        // The build gives the assembly's four part version (0.9.2.0). clypse's own (VersionPrefix) has three parts, or
+        // four (0.9.2.4), so a fourth part of 0 is left off.
         var version = Version.TryParse(buildInfo.Version, out var parsed) && parsed.Revision == 0
             ? parsed.ToString(3)
             : buildInfo.Version;

@@ -658,7 +658,7 @@
     <value>Save</value>
   </data>
   <data name="Secret.Type" xml:space="preserve">
-    <value>What kind of secret is it?</value>
+    <value>Type</value>
   </data>
   <data name="SecretType.Aws" xml:space="preserve">
     <value>AWS credentials</value>

@@ -17,14 +17,16 @@ namespace Clypse.Portal.Application.ViewModels;
 /// <summary>
 /// ViewModel for the secret editor: a new secret of a chosen kind, or a copy of one of the open vault's secrets. Its
 /// fields come from the secret's type (<see cref="SecretFieldAttribute"/>), and their values are edited in a copy of the
-/// secret's data, so nothing changes until it is saved. A saved secret's past versions are in <see cref="History"/>:
-/// one picked there is shown read only, in place of the secret, until the user goes back to the current version or
-/// restores it.
+/// secret's data, so nothing changes until it is saved. Any secret's kind can be changed, back and forth: the values of
+/// fields the new kind does not show are kept, and come back when a kind that has them is picked again. Other
+/// (<see cref="SecretType.None"/>) hides nothing: it shows every value the secret holds, including those of a kind since
+/// removed, which is read as Other. A saved secret's past versions are in <see cref="History"/>: one picked there is
+/// shown read only, in place of the secret, until the user goes back to the current version or restores it.
 /// </summary>
 public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
 {
     /// <summary>
-    /// The kinds of secret that can be created, in the order they are offered.
+    /// The kinds of secret, in the order they are offered.
     /// </summary>
     public static readonly IReadOnlyList<SecretType> SecretTypes = [SecretType.Web, SecretType.Aws, SecretType.None];
 
@@ -33,6 +35,23 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     /// passwords. The first check loads the list, which takes a while, so it is not done on every key press.
     /// </summary>
     public static readonly TimeSpan KnownPasswordCheckDelay = TimeSpan.FromMilliseconds(500);
+
+    // Each kind's fields, in order, and every field of any kind: a secret keeps the values of them all.
+    private static readonly Dictionary<SecretType, IReadOnlyList<SecretField>> FieldsByType =
+        SecretTypes.ToDictionary(t => t, ReadFields);
+
+    private static readonly IReadOnlyList<SecretField> AllFields =
+        FieldsByType.Values.SelectMany(f => f).DistinctBy(f => f.Name).ToList();
+
+    // The values clypse keeps about a secret, which are never edited or shown as fields.
+    private static readonly HashSet<string> RecordKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        nameof(Secret.Id),
+        nameof(Secret.CreatedAt),
+        nameof(Secret.LastUpdatedAt),
+        nameof(Secret.SecretType),
+        nameof(WebSecret.PasswordUpdatedAt),
+    };
 
     private readonly IVaultSession session;
     private readonly IPasswordStrengthService strengthService;
@@ -50,8 +69,10 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     private Secret? shownVersion;
     private SecretType secretType = SecretType.Web;
     private IReadOnlyList<SecretField> fields = [];
+    private IReadOnlyList<SecretField> shownFields = [];
     private bool isWorking;
     private bool isConfirmingDelete;
+    private bool isTypeMenuOpen;
     private string? error;
     private string? generatingFor;
 
@@ -101,8 +122,11 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     public bool IsViewingVersion => History.IsViewingVersion && shownVersion != null;
 
     /// <inheritdoc/>
+    /// <remarks>A changed kind, or any changed value, shown or not.</remarks>
     public bool HasUnsavedChanges => original != null
-        && Fields.Any(f => !string.Equals(values.GetValueOrDefault(f.Name) ?? string.Empty, original.GetData(f.Name) ?? string.Empty, StringComparison.Ordinal));
+        && (secretType != original.SecretType
+            || values.Keys.Union(original.Data.Keys.Where(k => !RecordKeys.Contains(k)))
+                .Any(k => !string.Equals(values.GetValueOrDefault(k) ?? string.Empty, original.GetData(k) ?? string.Empty, StringComparison.Ordinal)));
 
     /// <summary>
     /// Gets a value indicating whether the secret is new.
@@ -110,22 +134,38 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     public bool IsNew => original == null;
 
     /// <summary>
-    /// Gets the secret's kind. Only a new secret's can be changed.
+    /// Gets the secret's kind: the past version's while one is shown.
     /// </summary>
     public SecretType SecretType
     {
-        get => secretType;
+        get => IsViewingVersion ? shownVersion!.SecretType : secretType;
         private set => SetProperty(ref secretType, value);
     }
 
     /// <summary>
-    /// Gets the fields of the secret's kind, in order.
+    /// Gets the fields of the secret's kind, in order: the past version's while one is shown. Other's are its own and
+    /// every other value the secret holds.
     /// </summary>
     public IReadOnlyList<SecretField> Fields
     {
-        get => fields;
+        get => IsViewingVersion ? shownFields : fields;
         private set => SetProperty(ref fields, value);
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the list of kinds to pick from is open.
+    /// </summary>
+    public bool IsTypeMenuOpen
+    {
+        get => isTypeMenuOpen;
+        private set => SetProperty(ref isTypeMenuOpen, value);
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the secret's kind can be changed now: not while a past version is shown, or
+    /// while the secret is being saved or deleted.
+    /// </summary>
+    public bool CanChangeType => !IsViewingVersion && !IsWorking;
 
     /// <summary>
     /// Gets when the secret shown was last saved (UTC): the past version's time while one is shown, or null if it is
@@ -189,6 +229,7 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         revealed.Clear();
         Error = null;
         IsConfirmingDelete = false;
+        IsTypeMenuOpen = false;
         GeneratingFor = null;
 
         // A past version of another secret shown is dropped: nothing decrypted is kept.
@@ -196,8 +237,6 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         shownVersion = null;
         History.BackToCurrent();
         original = secretId == null ? null : session.Secrets.FirstOrDefault(s => s.Id == secretId);
-        SecretType = original?.SecretType ?? SecretType.Web;
-        Fields = FieldsOf(SecretType);
         OnPropertyChanged(nameof(IsNew));
         await ShowOriginalAsync();
         if (original != null && session.Vault is { } vault && session.GetSecretKey(original.Id) is { } key)
@@ -207,18 +246,52 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     }
 
     /// <summary>
-    /// Changes a new secret's kind, keeping the values of the fields both kinds have.
+    /// Opens the list of kinds to pick from, or closes it.
+    /// </summary>
+    public void ToggleTypeMenu()
+    {
+        IsTypeMenuOpen = !IsTypeMenuOpen && CanChangeType;
+    }
+
+    /// <summary>
+    /// Closes the list of kinds without changing the kind.
+    /// </summary>
+    public void CloseTypeMenu()
+    {
+        IsTypeMenuOpen = false;
+    }
+
+    /// <summary>
+    /// Handles a key pressed in the kind's dropdown: Escape closes the list if it is open.
+    /// </summary>
+    /// <param name="key">The key, as the browser names it.</param>
+    /// <returns>True if the key closed the list.</returns>
+    public bool HandleTypeMenuKey(string key)
+    {
+        if (key != "Escape" || !IsTypeMenuOpen)
+        {
+            return false;
+        }
+
+        CloseTypeMenu();
+        return true;
+    }
+
+    /// <summary>
+    /// Changes the secret's kind, and closes the list of kinds. Nothing is lost: the values of fields the new kind does
+    /// not have are kept, saved with the secret, and shown again when a kind that has them is picked.
     /// </summary>
     /// <param name="type">The kind of secret.</param>
     public void SelectType(SecretType type)
     {
-        if (!IsNew || type == SecretType)
+        IsTypeMenuOpen = false;
+        if (!CanChangeType || type == secretType)
         {
             return;
         }
 
         SecretType = type;
-        Fields = FieldsOf(type);
+        Fields = FieldsFor(type, values);
     }
 
     /// <summary>
@@ -263,14 +336,14 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
     public async Task SetValueAsync(string field, string? value)
     {
         ArgumentException.ThrowIfNullOrEmpty(field);
-        if (IsViewingVersion)
+        if (IsViewingVersion || RecordKeys.Contains(field))
         {
-            // A past version cannot be edited.
+            // A past version cannot be edited, nor can what clypse keeps about the secret.
             return;
         }
 
         values[field] = value ?? string.Empty;
-        if (Fields.Any(f => f.Name == field && f.FieldType == SecretFieldType.Password))
+        if (AllFields.Any(f => f.Name == field && f.FieldType == SecretFieldType.Password))
         {
             await UpdateStrengthAsync(field);
         }
@@ -435,7 +508,48 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         _ => new Secret(),
     };
 
-    private static IReadOnlyList<SecretField> FieldsOf(SecretType type)
+    private static IReadOnlyList<SecretField> FieldsOf(SecretType type) =>
+        FieldsByType.TryGetValue(type, out var fields) ? fields : ReadFields(type);
+
+    // A kind's fields for a secret holding the data given. Other shows every value the secret holds besides its own
+    // fields, before its tags and comments: those of the other kinds in their order, then any no kind has (a kind since
+    // removed) by name.
+    private static IReadOnlyList<SecretField> FieldsFor(SecretType type, IEnumerable<KeyValuePair<string, string>> data)
+    {
+        var own = FieldsOf(type);
+        if (type != SecretType.None)
+        {
+            return own;
+        }
+
+        var held = data
+            .Where(d => !string.IsNullOrEmpty(d.Value) && !RecordKeys.Contains(d.Key) && own.All(f => f.Name != d.Key))
+            .Select(d => d.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var known = AllFields.Where(f => held.Contains(f.Name));
+        var unknown = held
+            .Where(k => AllFields.All(f => f.Name != k))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(k => new SecretField { Name = k, FieldType = SecretFieldType.SingleLineText, IsSecretValue = true, IsUnknown = true });
+        return
+        [
+            .. own.TakeWhile(f => f.Name != nameof(Secret.Tags)),
+            .. known,
+            .. unknown,
+            .. own.SkipWhile(f => f.Name != nameof(Secret.Tags)),
+        ];
+    }
+
+    // Values are stored as each kind's field has them: tags tidied, single lines trimmed. Passwords, multi-line text
+    // and values no kind defines are kept exactly as entered.
+    private static string Normalise(string key, string value) => AllFields.FirstOrDefault(f => f.Name == key)?.FieldType switch
+    {
+        SecretFieldType.TagList => NormaliseTags(value),
+        SecretFieldType.SingleLineText => value.Trim(),
+        _ => value,
+    };
+
+    private static IReadOnlyList<SecretField> ReadFields(SecretType type)
     {
         var fields = Create(type).GetOrderedSecretFields() ?? [];
         return fields
@@ -478,7 +592,7 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         }
     }
 
-    // Shows the secret as it is in the vault (or a new one): its values, and its passwords' strength.
+    // Shows the secret as it is in the vault (or a new one): its kind, its values, and its passwords' strength.
     private async Task ShowOriginalAsync()
     {
         foreach (var check in knownPasswordChecks.Values)
@@ -489,17 +603,21 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         knownPasswordChecks.Clear();
         values.Clear();
         strengths.Clear();
+        IsTypeMenuOpen = false;
         if (original != null)
         {
-            foreach (var (key, value) in original.Data)
+            foreach (var (key, value) in original.Data.Where(d => !RecordKeys.Contains(d.Key)))
             {
                 values[key] = value;
             }
         }
 
-        // Every property: each field's value, strength and concerns.
+        SecretType = original?.SecretType ?? SecretType.Web;
+        Fields = FieldsFor(secretType, values);
+
+        // Every property: each field's value, strength and concerns. Every kind's passwords: the kind can change.
         OnPropertyChanged(string.Empty);
-        foreach (var field in Fields.Where(f => f.FieldType == SecretFieldType.Password))
+        foreach (var field in AllFields.Where(f => f.FieldType == SecretFieldType.Password))
         {
             await UpdateStrengthAsync(field.Name);
         }
@@ -543,6 +661,7 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         try
         {
             shownVersion = session.ReadSecret(id, content);
+            shownFields = FieldsFor(shownVersion.SecretType, shownVersion.Data);
         }
         catch (Exception ex)
         {
@@ -552,29 +671,29 @@ public partial class SecretEditorViewModel : ViewModelBase, IFileHistoryHost
         }
 
         GeneratingFor = null;
+        IsTypeMenuOpen = false;
         OnPropertyChanged(string.Empty);
     }
 
     private Secret Build()
     {
         // A copy: the secret in the vault session changes only once it is saved.
-        var secret = Create(SecretType);
+        var secret = Create(secretType);
         if (original != null)
         {
             secret.SetAllData(new Dictionary<string, string>(original.Data));
+
+            // A secret of a kind since removed, shown as Other, keeps its stored kind until another is picked.
+            if (secretType != original.SecretType || original.GetData(nameof(Secret.SecretType)) == null)
+            {
+                secret.SecretType = secretType;
+            }
         }
 
-        foreach (var field in Fields)
+        // Every value, not only those shown: one entered under another kind is kept.
+        foreach (var (key, value) in values)
         {
-            // Passwords and multi-line text are kept exactly as entered.
-            var value = GetValue(field.Name);
-            var stored = field.FieldType switch
-            {
-                SecretFieldType.TagList => NormaliseTags(value),
-                SecretFieldType.SingleLineText => value.Trim(),
-                _ => value,
-            };
-            secret.SetData(field.Name, stored);
+            secret.SetData(key, Normalise(key, value));
         }
 
         return secret;

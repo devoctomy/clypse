@@ -61,6 +61,17 @@ public class SecretCopyServiceTests
         mockToasts.Verify(x => x.Show("Password copied. It is cleared from the clipboard in 20 seconds.", ToastTone.Success, null), Times.Once);
     }
 
+    [Fact]
+    public async Task GivenAValueNoKindDefines_WhenCopied_ThenTheToastNamesItAsStored()
+    {
+        // Act
+        var copied = await CreateSut().CopyAsync("Flavour", "Cherry", false);
+
+        // Assert
+        Assert.True(copied);
+        mockToasts.Verify(x => x.Show("Flavour copied.", ToastTone.Success, null), Times.Once);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

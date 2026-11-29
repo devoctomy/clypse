@@ -23,10 +23,13 @@ It only changes files; review them with git diff, then commit.
 
 .EXAMPLE
 ./eng/bump-version.ps1 -Version 1.0.0
+
+.EXAMPLE
+./eng/bump-version.ps1 -Version 0.9.8.4
 #>
 [CmdletBinding()]
 param(
-    # The new version, MAJOR.MINOR.PATCH. Defaults to the next minor version.
+    # The new version, MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.REVISION. Defaults to the next minor version.
     [string]$Version
 )
 
@@ -46,8 +49,8 @@ function Write-Text([string]$Path, [string]$Text, [string]$Original) {
 }
 
 function ConvertTo-Version([string]$Text, [string]$What) {
-    if ($Text -notmatch '^\d+\.\d+\.\d+$') {
-        throw "$What must be MAJOR.MINOR.PATCH, e.g. 1.2.0. Got '$Text'."
+    if ($Text -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+        throw "$What must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.REVISION, e.g. 1.2.0 or 1.2.0.1. Got '$Text'."
     }
 
     return [version]$Text

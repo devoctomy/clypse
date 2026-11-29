@@ -19,7 +19,8 @@ public class Secret : ClypseObject, ITaggedObject
     }
 
     /// <summary>
-    /// Gets or Sets SecretType for this secret.
+    /// Gets or Sets SecretType for this secret. A kind that is not known (one since removed, or none stored) is
+    /// <see cref="SecretType.None"/>, so the secret can still be read; the value stored is left as it is.
     /// </summary>
     [RequiredData]
     [JsonIgnore]
@@ -28,7 +29,9 @@ public class Secret : ClypseObject, ITaggedObject
         get
         {
             var secretType = this.GetData(nameof(this.SecretType));
-            return Enum.Parse<SecretType>(secretType!, true);
+            return Enum.TryParse<SecretType>(secretType, true, out var parsed) && Enum.IsDefined(parsed)
+                ? parsed
+                : SecretType.None;
         }
 
         set
