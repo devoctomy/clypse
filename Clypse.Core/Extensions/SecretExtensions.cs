@@ -33,39 +33,15 @@ public static class SecretExtensions
     }
 
     /// <summary>
-    /// Casts a Secret instance to its correct derived type based on the SecretType property.
+    /// Casts a Secret instance to its correct derived type based on the SecretType property. A secret of no known kind
+    /// (<see cref="Enums.SecretType.None"/>, which is also a kind since removed) stays a plain <see cref="Secret"/>.
     /// </summary>
     /// <param name="secret">The secret instance to cast.</param>
     /// <returns>The secret instance cast to its correct derived type.</returns>
-    public static Secret CastSecretToCorrectType(this Secret secret)
+    public static Secret CastSecretToCorrectType(this Secret secret) => secret.SecretType switch
     {
-        var castSecret = secret;
-
-        switch (secret.SecretType)
-        {
-            case Enums.SecretType.None:
-                {
-                    break;
-                }
-
-            case Enums.SecretType.Web:
-                {
-                    castSecret = WebSecret.FromSecret(secret);
-                    break;
-                }
-
-            case Enums.SecretType.Aws:
-                {
-                    castSecret = AwsCredentials.FromSecret(secret);
-                    break;
-                }
-
-            default:
-                {
-                    throw new NotSupportedException($"Unsupported secret type: {secret.SecretType}");
-                }
-        }
-
-        return castSecret;
-    }
+        Enums.SecretType.Web => WebSecret.FromSecret(secret),
+        Enums.SecretType.Aws => AwsCredentials.FromSecret(secret),
+        _ => secret,
+    };
 }

@@ -27,4 +27,10 @@ public class SecretField
     /// asked for, and cleared from the clipboard after it is copied.
     /// </summary>
     public bool IsSecretValue { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether no kind of secret defines the field: a value the secret holds from a kind since
+    /// removed. It has no text of its own, so its name is shown as it is stored, and its value is treated as a secret.
+    /// </summary>
+    public bool IsUnknown { get; init; }
 }

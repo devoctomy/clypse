@@ -1,6 +1,7 @@
 using Blazing.Mvvm.Components;
 using Clypse.Portal.Application.ViewModels;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace Clypse.Portal.Components;
 
@@ -54,4 +55,9 @@ public partial class SecretEditorDialog : MvvmComponentBase<SecretEditorViewMode
     }
 
     private Task CloseAsync() => ViewModel.IsWorking ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    // Keys pressed in the kind's dropdown never reach the dialog: closing the list re-renders at once, before the
+    // event would be stopped, so the dialog would close too. Escape closes the list if it is open, else the editor.
+    private Task OnTypeKeyDownAsync(KeyboardEventArgs e) =>
+        ViewModel.HandleTypeMenuKey(e.Key) || e.Key != "Escape" ? Task.CompletedTask : CloseAsync();
 }

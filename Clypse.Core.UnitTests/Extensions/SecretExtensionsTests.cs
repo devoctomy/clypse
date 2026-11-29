@@ -117,17 +117,22 @@ public class SecretExtensionsTests
         Assert.IsType(expectedSecretType, result);
     }
 
-    [Fact]
-    public void GivenSecretOfAnUnknownType_WhenCastSecretToCorrectType_ThenNotSupportedExceptionThrown()
+    [Theory]
+    [InlineData("Pop")]
+    [InlineData("99")]
+    public void GivenSecretOfAnUnknownType_WhenCastSecretToCorrectType_ThenItIsAPlainSecret_KeepingItsStoredType(string storedType)
     {
         // Arrange
-        var sut = new Secret
-        {
-            SecretType = (SecretType)99,
-        };
+        var sut = new Secret();
+        sut.SetData(nameof(Secret.SecretType), storedType);
 
-        // Act & Assert
-        Assert.Throws<NotSupportedException>(() => sut.CastSecretToCorrectType());
+        // Act
+        var result = sut.CastSecretToCorrectType();
+
+        // Assert
+        Assert.IsType<Secret>(result);
+        Assert.Equal(SecretType.None, result.SecretType);
+        Assert.Equal(storedType, result.GetData(nameof(Secret.SecretType)));
     }
 
     [Fact]

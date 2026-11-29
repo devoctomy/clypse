@@ -35,7 +35,9 @@ public class SecretCopyService(
             return false;
         }
 
-        var name = text["Secret.Field." + field];
+        // A value no kind of secret defines (one from a kind since removed) has no text: its stored name is used.
+        var label = text["Secret.Field." + field];
+        var name = label.ResourceNotFound ? field : label.Value;
         var chosen = await preferences.GetAsync();
         var clearAfter = isSecretValue && chosen.ClearSecrets ? TimeSpan.FromSeconds(chosen.ClearAfterSeconds) : (TimeSpan?)null;
         try

@@ -209,10 +209,56 @@ public partial class VaultTests
         await CreateVaultAsync("Personal");
         await Page.Locator("#new-secret-button").ClickAsync();
 
+        await Page.Locator("#secret-type-button").ClickAsync();
         await Page.Locator(".secret-type-option[data-type='Aws']").ClickAsync();
 
+        await Expect(Page.Locator("#secret-type-menu")).ToHaveCountAsync(0);
         await Expect(Page.Locator("#secret-field-SecretAccessKey")).ToHaveAttributeAsync("type", "password");
         await Expect(Page.Locator("#secret-field-AccessKeyId")).ToHaveAttributeAsync("type", "text");
         await Expect(Page.Locator(".secret-generate")).ToHaveCountAsync(0);
+    }
+
+    [TestMethod]
+    public async Task GivenTheTypeListIsOpen_WhenEscapeIsPressed_ThenOnlyTheListCloses()
+    {
+        await LoginAsync();
+        await CreateVaultAsync("Personal");
+        await Page.Locator("#new-secret-button").ClickAsync();
+        await Page.Locator("#secret-type-button").ClickAsync();
+        await Expect(Page.Locator("#secret-type-menu")).ToBeVisibleAsync();
+
+        await Page.Keyboard.PressAsync("Escape");
+
+        await Expect(Page.Locator("#secret-type-menu")).ToHaveCountAsync(0);
+        await Expect(Page.Locator("#secret-dialog")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator("#secret-dialog")).ToHaveCountAsync(0);
+    }
+
+    [TestMethod]
+    public async Task GivenASavedLogin_WhenItsTypeIsChangedAndBack_ThenItsValuesAreKept()
+    {
+        await LoginAsync();
+        await CreateVaultAsync("Personal");
+        await Page.Locator("#new-secret-button").ClickAsync();
+        await Page.Locator("#secret-field-Name").FillAsync("Gmail");
+        await Page.Locator("#secret-field-UserName").FillAsync("bob");
+        await Page.Locator("#secret-save").ClickAsync();
+        await Expect(Page.Locator("#secret-dialog")).ToHaveCountAsync(0);
+
+        await Page.Locator("#secrets .secret-row", new() { HasTextString = "Gmail" }).ClickAsync();
+        await Page.Locator("#secret-type-button").ClickAsync();
+        await Page.Locator(".secret-type-option[data-type='Aws']").ClickAsync();
+        await Expect(Page.Locator("#secret-field-UserName")).ToHaveCountAsync(0);
+        await Page.Locator("#secret-field-AccessKeyId").FillAsync("AKIA");
+        await Page.Locator("#secret-save").ClickAsync();
+        await Expect(Page.Locator("#secret-dialog")).ToHaveCountAsync(0);
+
+        await Page.Locator("#secrets .secret-row", new() { HasTextString = "Gmail" }).ClickAsync();
+        await Expect(Page.Locator("#secret-type-button")).ToHaveAttributeAsync("data-type", "Aws");
+        await Expect(Page.Locator("#secret-field-AccessKeyId")).ToHaveValueAsync("AKIA");
+        await Page.Locator("#secret-type-button").ClickAsync();
+        await Page.Locator(".secret-type-option[data-type='Web']").ClickAsync();
+        await Expect(Page.Locator("#secret-field-UserName")).ToHaveValueAsync("bob");
     }
 }

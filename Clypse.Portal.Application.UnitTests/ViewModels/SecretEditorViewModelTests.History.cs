@@ -1,3 +1,4 @@
+using Clypse.Core.Enums;
 using Clypse.Core.Secrets;
 using Clypse.Portal.Application.Exceptions;
 using Devoctomy.Blazwiz.Sync.Models;
@@ -61,6 +62,50 @@ public partial class SecretEditorViewModelTests
         Assert.False(savedWhileViewing);
         Assert.Null(saved);
         Assert.False(sut.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task GivenAPastVersionOfAnotherKindPicked_WhenItIsShown_ThenItsKindIsShown_AndCannotBeChanged()
+    {
+        // Arrange
+        var secret = Login("Mail", "bob", "second");
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        var version = SetupVersion(secret, new AwsCredentials { Name = "Mail", AccessKeyId = "AKIA" }, secret.Id);
+
+        // Act
+        await sut.History.SelectAsync(version);
+        sut.ToggleTypeMenu();
+        sut.SelectType(SecretType.None);
+
+        // Assert
+        Assert.Equal(SecretType.Aws, sut.SecretType);
+        Assert.Contains(sut.Fields, f => f.Name == "AccessKeyId");
+        Assert.False(sut.CanChangeType);
+        Assert.False(sut.IsTypeMenuOpen);
+        sut.History.BackToCurrent();
+        Assert.Equal(SecretType.Web, sut.SecretType);
+        Assert.Contains(sut.Fields, f => f.Name == "UserName");
+    }
+
+    [Fact]
+    public async Task GivenAPastVersionThatWasOther_WhenItIsShown_ThenEveryValueItHeldIsShown()
+    {
+        // Arrange
+        var secret = Login("Mail", "bob", "second");
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        var past = new Secret { Name = "Mail" };
+        past.SetData("UserName", "robert");
+        var version = SetupVersion(secret, past, secret.Id);
+
+        // Act
+        await sut.History.SelectAsync(version);
+
+        // Assert
+        Assert.Equal(SecretType.None, sut.SecretType);
+        Assert.Equal(["Name", "Description", "UserName", "Tags", "Comments"], sut.Fields.Select(f => f.Name));
+        Assert.Equal("robert", sut.GetValue("UserName"));
     }
 
     [Fact]

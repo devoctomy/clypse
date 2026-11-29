@@ -9,6 +9,19 @@ Changed, Fixed, Removed or Security.
 
 ## Unreleased
 
+## 0.9.8.1
+
+### Changed
+- A secret's type is picked from a dropdown in the secret editor, showing each type's icon, name and description, in
+  place of the three large buttons.
+- A saved secret's type can be changed, as often as you like. Nothing is lost: values the new type doesn't show are
+  kept with the secret, and are there again when you switch back to a type that has them.
+- **Other** shows everything a secret holds: its name, description, tags and comments, and any other values it has,
+  such as a login's user name and password after switching it to Other.
+- A secret of a type clypse no longer has opens as **Other**, with all its values, instead of failing to open. Its
+  values are hidden until shown, and keep their stored names.
+- clypse's version can have four parts, e.g. 0.9.8.4.
+
 ## 0.9.8
 
 ### Added

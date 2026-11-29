@@ -40,7 +40,7 @@ jobs:
 
           $props = [xml](Get-Content Directory.Build.props)
           $version = $props.Project.PropertyGroup.VersionPrefix | Where-Object { $_ } | Select-Object -First 1
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VersionPrefix in Directory.Build.props must be MAJOR.MINOR.PATCH, e.g. 1.2.0, not '$version'." }
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "VersionPrefix in Directory.Build.props must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.REVISION, e.g. 1.2.0 or 1.2.0.1, not '$version'." }
 
           gh release view "v$version" --repo '${{ github.repository }}' *> $null
           if ($LASTEXITCODE -eq 0) { throw "v$version is already released. Set the next version with ./eng/bump-version.ps1, merge it, then release." }

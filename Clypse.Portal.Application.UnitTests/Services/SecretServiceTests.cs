@@ -128,6 +128,36 @@ public class SecretServiceTests
     }
 
     [Fact]
+    public async Task GivenAFileOfAKindNoLongerKnown_WhenRead_ThenItIsAPlainSecretWithAllItsValues()
+    {
+        // Arrange
+        var id = Guid.NewGuid().ToString("D");
+        var content = $$"""
+            {
+              "Data": {
+                "Id": "{{id}}",
+                "CreatedAt": "01-02-2026T03:04:05",
+                "LastUpdatedAt": "06-07-2026T08:09:10",
+                "SecretType": "Pop",
+                "Name": "Fizzy",
+                "Flavour": "Cherry"
+              }
+            }
+            """;
+        await files.WriteAsync($"{vault.Root}secrets/{id}.json", Encoding.UTF8.GetBytes(content));
+
+        // Act
+        var secret = await CreateSut().GetAsync(id);
+
+        // Assert
+        Assert.IsType<Secret>(secret);
+        Assert.Equal(SecretType.None, secret.SecretType);
+        Assert.Equal("Fizzy", secret.Name);
+        Assert.Equal("Cherry", secret.GetData("Flavour"));
+        Assert.Equal("Pop", secret.GetData("SecretType"));
+    }
+
+    [Fact]
     public async Task GivenNoSuchSecret_WhenRead_ThenNull()
     {
         // Act & Assert
@@ -136,7 +166,7 @@ public class SecretServiceTests
 
     [Theory]
     [InlineData("not json")]
-    [InlineData("""{"Data":{"Name":"No type","SecretType":"Martian"}}""")]
+    [InlineData("""{"Data":{"Name":"No id"}}""")]
     [InlineData("null")]
     public async Task GivenAFileThatIsNotASecret_WhenRead_ThenThrowsSecretUnreadable(string content)
     {

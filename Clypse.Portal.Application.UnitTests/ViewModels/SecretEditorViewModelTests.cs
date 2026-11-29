@@ -106,7 +106,7 @@ public partial class SecretEditorViewModelTests
     }
 
     [Fact]
-    public async Task GivenASecret_WhenLoaded_ThenACopyOfItsValues_AndItsKindCannotChange()
+    public async Task GivenASecret_WhenLoaded_ThenACopyOfItsValues()
     {
         // Arrange
         var secret = new WebSecret { Name = "Gmail", UserName = "bob", Password = "hunter2" };
@@ -115,7 +115,6 @@ public partial class SecretEditorViewModelTests
 
         // Act
         await sut.LoadAsync(secret.Id);
-        sut.SelectType(SecretType.Aws);
 
         // Assert
         Assert.False(sut.IsNew);
@@ -127,6 +126,255 @@ public partial class SecretEditorViewModelTests
         Assert.Equal(DateTimeKind.Utc, sut.LastUpdatedAt!.Value.Kind);
         await sut.SetValueAsync("Name", "Changed");
         Assert.Equal("Gmail", secret.Name);
+    }
+
+    [Fact]
+    public async Task GivenASavedSecret_WhenItsKindChanges_ThenItHasUnsavedChanges_AndHiddenValuesAreKept()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail", UserName = "bob", Password = "hunter2" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+
+        // Act
+        sut.SelectType(SecretType.Aws);
+
+        // Assert
+        Assert.Equal(SecretType.Aws, sut.SecretType);
+        Assert.Contains(sut.Fields, f => f.Name == "AccessKeyId");
+        Assert.DoesNotContain(sut.Fields, f => f.Name == "UserName");
+        Assert.Equal("bob", sut.GetValue("UserName"));
+        Assert.True(sut.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task GivenASavedLogin_WhenItsKindChangesAndBack_ThenItsValuesAreAsTheyWere()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail", UserName = "bob", Password = "hunter2" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        sut.SelectType(SecretType.None);
+
+        // Act
+        sut.SelectType(SecretType.Web);
+
+        // Assert
+        Assert.Equal(SecretType.Web, sut.SecretType);
+        Assert.Equal("bob", sut.GetValue("UserName"));
+        Assert.Equal("hunter2", sut.GetValue("Password"));
+        Assert.Equal(Strong, sut.GetStrength("Password"));
+        Assert.False(sut.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task GivenALoginChangedToAws_WhenSaved_ThenAnAwsSecretIsSaved_KeepingTheLoginsValues()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail", UserName = "bob", Password = "hunter2" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        sut.SelectType(SecretType.Aws);
+        await sut.SetValueAsync("AccessKeyId", "AKIA");
+
+        // Act
+        await sut.SaveAsync();
+
+        // Assert
+        var aws = Assert.IsType<AwsCredentials>(saved);
+        Assert.Equal(secret.Id, aws.Id);
+        Assert.Equal(SecretType.Aws, aws.SecretType);
+        Assert.Equal("AKIA", aws.AccessKeyId);
+        Assert.Equal("bob", aws.GetData("UserName"));
+        Assert.Equal("hunter2", aws.GetData("Password"));
+    }
+
+    [Fact]
+    public async Task GivenAValueEnteredUnderAnotherKind_WhenSavedUnderThisOne_ThenTheValueIsSavedToo()
+    {
+        // Arrange
+        var sut = CreateSut();
+        await sut.LoadAsync(null);
+        await sut.SetValueAsync("Name", "Deploy");
+        await sut.SetValueAsync("UserName", "  bob  ");
+        sut.SelectType(SecretType.Aws);
+
+        // Act
+        await sut.SaveAsync();
+
+        // Assert
+        var aws = Assert.IsType<AwsCredentials>(saved);
+        Assert.Equal("bob", aws.GetData("UserName"));
+    }
+
+    [Fact]
+    public async Task GivenALogin_WhenOtherIsPicked_ThenEveryValueItHoldsIsShown_BeforeTagsAndComments()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail", UserName = "bob", Password = "hunter2", Comments = "Work" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+
+        // Act
+        sut.SelectType(SecretType.None);
+
+        // Assert
+        Assert.Equal(["Name", "Description", "UserName", "Password", "Tags", "Comments"], sut.Fields.Select(f => f.Name));
+        Assert.Equal(SecretFieldType.Password, sut.Fields.Single(f => f.Name == "Password").FieldType);
+        Assert.DoesNotContain(sut.Fields, f => f.IsUnknown);
+        Assert.Equal(Strong, sut.GetStrength("Password"));
+    }
+
+    [Fact]
+    public async Task GivenASecretOfAKindSinceRemoved_WhenLoaded_ThenItIsOther_ShowingItsValuesAsSecrets()
+    {
+        // Arrange
+        var secret = Removed("Fizzy", "Cherry");
+        var sut = CreateSut();
+
+        // Act
+        await sut.LoadAsync(secret.Id);
+
+        // Assert
+        Assert.Equal(SecretType.None, sut.SecretType);
+        Assert.Equal(["Name", "Description", "Flavour", "Tags", "Comments"], sut.Fields.Select(f => f.Name));
+        var flavour = sut.Fields.Single(f => f.Name == "Flavour");
+        Assert.True(flavour.IsUnknown);
+        Assert.True(flavour.IsSecretValue);
+        Assert.Equal("Cherry", sut.GetValue("Flavour"));
+        Assert.False(sut.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task GivenASecretOfAKindSinceRemoved_WhenItsValueIsChangedAndSaved_ThenItKeepsItsStoredKind()
+    {
+        // Arrange
+        var secret = Removed("Fizzy", "Cherry");
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        await sut.SetValueAsync("Flavour", " Lime ");
+
+        // Act
+        var dirty = sut.HasUnsavedChanges;
+        await sut.SaveAsync();
+
+        // Assert
+        Assert.True(dirty);
+        Assert.Equal("Pop", saved!.GetData("SecretType"));
+        Assert.Equal(" Lime ", saved.GetData("Flavour"));
+    }
+
+    [Fact]
+    public async Task GivenASecretOfAKindSinceRemoved_WhenALoginIsPickedAndSaved_ThenItIsALogin_KeepingItsValues()
+    {
+        // Arrange
+        var secret = Removed("Fizzy", "Cherry");
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        sut.SelectType(SecretType.Web);
+        await sut.SetValueAsync("UserName", "bob");
+
+        // Act
+        await sut.SaveAsync();
+
+        // Assert
+        var web = Assert.IsType<WebSecret>(saved);
+        Assert.Equal("Web", web.GetData("SecretType"));
+        Assert.Equal("bob", web.UserName);
+        Assert.Equal("Cherry", web.GetData("Flavour"));
+    }
+
+    [Fact]
+    public async Task GivenWhatClypseKeepsAboutASecret_WhenSet_ThenItIsNotChanged()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+
+        // Act
+        await sut.SetValueAsync("SecretType", "Aws");
+        await sut.SaveAsync();
+
+        // Assert
+        Assert.IsType<WebSecret>(saved);
+        Assert.Equal("Web", saved.GetData("SecretType"));
+        Assert.DoesNotContain(sut.Fields, f => f.Name == "SecretType");
+    }
+
+    [Fact]
+    public async Task GivenTheListOfKinds_WhenToggled_ThenItOpensAndCloses_AndPickingOneClosesIt()
+    {
+        // Arrange
+        var sut = CreateSut();
+        await sut.LoadAsync(null);
+
+        // Act & Assert
+        sut.ToggleTypeMenu();
+        Assert.True(sut.IsTypeMenuOpen);
+        sut.ToggleTypeMenu();
+        Assert.False(sut.IsTypeMenuOpen);
+        sut.ToggleTypeMenu();
+        sut.SelectType(SecretType.Aws);
+        Assert.False(sut.IsTypeMenuOpen);
+        Assert.Equal(SecretType.Aws, sut.SecretType);
+    }
+
+    [Theory]
+    [InlineData("Escape", false)]
+    [InlineData("Enter", true)]
+    public async Task GivenTheListOfKindsIsOpen_WhenAKeyIsPressed_ThenOnlyEscapeClosesIt(string key, bool open)
+    {
+        // Arrange
+        var sut = CreateSut();
+        await sut.LoadAsync(null);
+        sut.ToggleTypeMenu();
+
+        // Act
+        var handled = sut.HandleTypeMenuKey(key);
+
+        // Assert
+        Assert.Equal(open, sut.IsTypeMenuOpen);
+        Assert.Equal(!open, handled);
+    }
+
+    [Fact]
+    public async Task GivenTheListOfKindsIsClosed_WhenEscapeIsPressed_ThenItIsNotHandled()
+    {
+        // Arrange
+        var sut = CreateSut();
+        await sut.LoadAsync(null);
+
+        // Act
+        var handled = sut.HandleTypeMenuKey("Escape");
+
+        // Assert
+        Assert.False(handled);
+        Assert.False(sut.IsTypeMenuOpen);
+    }
+
+    [Fact]
+    public async Task GivenAChangedKind_WhenTheChangesAreDiscarded_ThenTheSavedKindIsShownAgain()
+    {
+        // Arrange
+        var secret = new WebSecret { Name = "Gmail", UserName = "bob" };
+        secrets.Add(secret);
+        var sut = CreateSut();
+        await sut.LoadAsync(secret.Id);
+        sut.SelectType(SecretType.Aws);
+
+        // Act
+        sut.DiscardChanges();
+
+        // Assert
+        Assert.Equal(SecretType.Web, sut.SecretType);
+        Assert.Contains(sut.Fields, f => f.Name == "UserName");
+        Assert.False(sut.HasUnsavedChanges);
     }
 
     [Fact]
@@ -672,6 +920,16 @@ public partial class SecretEditorViewModelTests
     private WebSecret Login(string name, string userName, string password)
     {
         var secret = new WebSecret { Name = name, UserName = userName, Password = password };
+        secrets.Add(secret);
+        return secret;
+    }
+
+    // A secret of a kind, "Pop", that clypse no longer has: read as a plain secret, its kind stored as it was.
+    private Secret Removed(string name, string flavour)
+    {
+        var secret = new Secret { Name = name };
+        secret.SetData("SecretType", "Pop");
+        secret.SetData("Flavour", flavour);
         secrets.Add(secret);
         return secret;
     }

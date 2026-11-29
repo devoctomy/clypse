@@ -232,4 +232,21 @@ public class SecretTests
         Assert.Contains(sut.Tags, x => x == "orange");
         Assert.Contains(sut.Tags, x => x == "pear");
     }
+
+    [Theory]
+    [InlineData("Pop")]
+    [InlineData("99")]
+    [InlineData(null)]
+    public void GivenAStoredTypeThatIsNotKnown_WhenSecretTypeIsRead_ThenItIsNone(string? storedType)
+    {
+        // Arrange
+        var sut = new Secret();
+        sut.SetData(nameof(Secret.SecretType), storedType);
+
+        // Act
+        var result = sut.SecretType;
+
+        // Assert
+        Assert.Equal(SecretType.None, result);
+    }
 }
