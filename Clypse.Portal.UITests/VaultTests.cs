@@ -168,7 +168,9 @@ public partial class VaultTests : TestBase
         await Page.Locator("#generator-mode-memorable").ClickAsync();
 
         await Expect(Page.Locator("#generator-template")).ToBeVisibleAsync();
-        await Expect(Page.Locator(".generated-password-text")).ToHaveTextAsync(new Regex(@"^[A-Za-z]+\d{2}[A-Za-z]+[!\-=_][A-Za-z]+$"));
+
+        // Some of the words have a hyphen or a space, e.g. "old-fashioned" and "ad hoc".
+        await Expect(Page.Locator(".generated-password-text")).ToHaveTextAsync(new Regex(@"^[A-Za-z\- ]+\d{2}[A-Za-z\- ]+[!\-=_][A-Za-z\- ]+$"));
     }
 
     [TestMethod]
