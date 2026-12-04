@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Clypse.Portal.UITests;
 
@@ -10,6 +11,11 @@ namespace Clypse.Portal.UITests;
 [TestClass]
 public class LanguageTests : TestBase
 {
+    /// <summary>
+    /// Any month in French: the date shown is the real one, so the test must pass in every month.
+    /// </summary>
+    private static readonly Regex FrenchMonth = new("janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre");
+
     [TestInitialize]
     public async Task OfferTwoLanguages()
     {
@@ -37,7 +43,7 @@ public class LanguageTests : TestBase
         await Expect(Page.Locator("html")).ToHaveAttributeAsync("lang", "fr-FR");
         await Expect(Page.Locator("#language-select")).ToHaveValueAsync("fr-FR");
         await GoToAsync("/profile");
-        await Expect(Page.Locator("dd").Nth(1)).ToContainTextAsync("novembre");
+        await Expect(Page.Locator("dd").Nth(1)).ToContainTextAsync(FrenchMonth);
         await ScreenshotAsync("French");
 
         await Page.Locator("#nav-settings").ClickAsync();
